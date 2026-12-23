@@ -62,6 +62,23 @@ def authenticate(login, password, conn=None):
     return {"user_id": row[0], "login": row[1], "role": row[2],
             "employee_id": row[3], "customer_id": row[4], "display_name": row[5]}
 
+def add_medicine(article, name, price, category_id, manufacturer_id, dosage_form_id, conn=None):
+    if not article.strip() or not name.strip() or price <= 0:
+        raise ValueError("Артикул и название обязательны, цена должна быть больше 0.")
+    own = conn is None
+    if own: conn = get_connection()
+    cur = conn.cursor()
+    cur.execute("""
+        INSERT INTO medicines (article, name, price, category_id, manufacturer_id, dosage_form_id)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        RETURNING medicine_id;
+    """, (article.strip(), name.strip(), price, category_id, manufacturer_id, dosage_form_id))
+    new_id = cur.fetchone()[0]
+    conn.commit()
+    cur.close()
+    if own: conn.close()
+    return new_id
+
 def update_medicine(medicine_id, name, price, category_id, manufacturer_id, dosage_form_id, conn=None):
     if not name.strip() or price <= 0:
         raise ValueError("Название не должно быть пустым, а цена должна быть больше 0.")
@@ -272,6 +289,29 @@ class AptekaApp(tk.Tk):
                 messagebox.showinfo("Корзина", f"Лекарство {item[2]} добавлено в корзину!")
             except Exception as exc:
                 messagebox.showerror("Ошибка добавления", str(exc))
+        def on_add_medicine():
+            win = tk.Toplevel(self); win.title("Добавление лекарства"); win.geometry("360x280")
+            ttk.Label(win, text="Артикул:").grid(row=0, column=0, padx=10, pady=6, sticky="e")
+            e_art = ttk.Entry(win, width=25); e_art.grid(row=0, column=1)
+            ttk.Label(win, text="Название:").grid(row=1, column=0, padx=10, pady=6, sticky="e")
+            e_name = ttk.Entry(win, width=25); e_name.grid(row=1, column=1)
+            ttk.Label(win, text="Цена (руб.):").grid(row=2, column=0, padx=10, pady=6, sticky="e")
+            e_price = ttk.Entry(win, width=25); e_price.grid(row=2, column=1)
+            ttk.Label(win, text="ID категории (1-4):").grid(row=3, column=0, padx=10, pady=6, sticky="e")
+            e_cat = ttk.Entry(win, width=25); e_cat.insert(0, "1"); e_cat.grid(row=3, column=1)
+            ttk.Label(win, text="ID производителя (1-3):").grid(row=4, column=0, padx=10, pady=6, sticky="e")
+            e_mf = ttk.Entry(win, width=25); e_mf.insert(0, "1"); e_mf.grid(row=4, column=1)
+            ttk.Label(win, text="ID формы (1-4):").grid(row=5, column=0, padx=10, pady=6, sticky="e")
+            e_df = ttk.Entry(win, width=25); e_df.insert(0, "1"); e_df.grid(row=5, column=1)
+            def save():
+                try:
+                    new_id = add_medicine(e_art.get(), e_name.get(), float(e_price.get()),
+                                          int(e_cat.get()), int(e_mf.get()), int(e_df.get()))
+                    reload_data(); win.destroy()
+                    messagebox.showinfo("Успех", f"Лекарство добавлено (ID {new_id})")
+                except Exception as exc:
+                    messagebox.showerror("Ошибка добавления", str(exc))
+            ttk.Button(win, text="Добавить", command=save).grid(row=6, column=0, columnspan=2, pady=12)
         def on_edit_medicine():
             sel = tree.selection()
             if not sel:
@@ -298,6 +338,7 @@ class AptekaApp(tk.Tk):
             ttk.Button(win, text="Сохранить изменения", command=save).grid(row=5, column=0, columnspan=2, pady=12)
         ttk.Button(bottom, text="Добавить в корзину", command=on_add_cart).pack(side="left", padx=5)
         if self.current_user["role"] in ("admin", "pharmacist"):
+            ttk.Button(bottom, text="Добавить лекарство", command=on_add_medicine).pack(side="left", padx=5)
             ttk.Button(bottom, text="Редактировать лекарство", command=on_edit_medicine).pack(side="left", padx=5)
         if self.current_user["role"] == "client":
             ttk.Button(bottom, text="Оформить заказ", command=self.on_checkout).pack(side="left", padx=5)
